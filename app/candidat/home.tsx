@@ -1,4 +1,3 @@
-// app/index.tsx
 import React, { useState, useEffect } from 'react';
 import {
   ImageBackground,
@@ -11,14 +10,15 @@ import {
   ActivityIndicator,
   Image,
   Alert,
-  ScrollView,
+  Platform,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from '../../src/context/AuthContext';
 import axios from 'axios';
 import { MaterialIcons, Ionicons } from '@expo/vector-icons';
-
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 const API_URL = 'https://talentmada.com/api/jobs/search.php';
 const APPLY_API = 'https://talentmada.com/api/candidatures/postuler.php';
 
@@ -36,7 +36,6 @@ export default function HomeScreen() {
 
   const categories = ['Informatique', 'Marketing', 'Comptabilité', 'Vente', 'Logistique'];
 
-  // Auto-login
   useEffect(() => {
     const loadUser = async () => {
       try {
@@ -49,30 +48,41 @@ export default function HomeScreen() {
     loadUser();
   }, []);
 
-  // Fetch jobs à chaque changement de filtre
-  useEffect(() => {
-    const delay = setTimeout(() => fetchJobs(search, location, contractType), 300);
-    return () => clearTimeout(delay);
-  }, [search, location, contractType]);
+ useEffect(() => {
+  const delay = setTimeout(() => {
+    fetchJobs(search, location, contractType);
+  }, 300);
 
-  const fetchJobs = async (query: string, loc: string, contrat: string = '') => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (query) params.append('q', query);
-      if (loc) params.append('lieu', loc);
-      if (contrat) params.append('type_contrat', contrat);
+  return () => clearTimeout(delay);
+}, [search, location, contractType, user?.id]);
 
-      const res = await axios.get(`${API_URL}?${params.toString()}`);
-      setJobs(Array.isArray(res.data.data) ? res.data.data : []);
-    } catch (err) {
-      console.log('Erreur API:', err);
-      setJobs([]);
-    } finally {
-      setLoading(false);
-    }
-  };
+const fetchJobs = async (query: string, loc: string, contrat: string = '') => {
+  setLoading(true);
+  try {
+    const params = new URLSearchParams();
+    if (query) params.append('q', query);
+    if (loc) params.append('lieu', loc);
+    if (contrat) params.append('type_contrat', contrat);
 
+    const res = await axios.get(`${API_URL}?${params.toString()}`);
+    const fetchedJobs = Array.isArray(res.data.data) ? res.data.data : [];
+
+    const stored = await AsyncStorage.getItem(FAVORITES_KEY);
+    const favorites = stored ? JSON.parse(stored) : [];
+
+    const jobsWithFavorites = fetchedJobs.map((job: any) => ({
+      ...job,
+      isFavorite: favorites.some((fav: any) => Number(fav.id) === Number(job.id)),
+    }));
+
+    setJobs(jobsWithFavorites);
+  } catch (err) {
+    console.log('Erreur API:', err);
+    setJobs([]);
+  } finally {
+    setLoading(false);
+  }
+};
   const handleApply = async (jobId: number) => {
     if (!isLoggedIn) {
       Alert.alert('Connexion requise', 'Vous devez être connecté pour postuler');
@@ -89,7 +99,10 @@ export default function HomeScreen() {
       setApplyingId(jobId);
       setMessage('');
 
-      const res = await axios.post(APPLY_API, { id_candidat: user.id, id_offre: jobId });
+      const res = await axios.post(APPLY_API, {
+        id_candidat: user.id,
+        id_offre: jobId,
+      });
 
       setMessage(
         res.data.success
@@ -104,395 +117,671 @@ export default function HomeScreen() {
     }
   };
 
-  const toggleFavorite = (id: number) => {
-    console.log('Favori togglé pour le job', id);
-  };
-  // Fonction utilitaire pour formater la date en français
-const formatDateFR = (dateString: string) => {
-  const date = new Date(dateString);
-  return date.toLocaleDateString('fr-FR', {
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric',
-  });
+  // Traitement de favorie
+const FAVORITES_KEY = user?.id ? `@favorites_${user.id}` : '@favorites_guest';
+const loadFavorites = async () => {
+  try {
+    const stored = await AsyncStorage.getItem(FAVORITES_KEY);
+    const favorites = stored ? JSON.parse(stored) : [];
+
+    setJobs((prev) =>
+      prev.map((job) => ({
+        ...job,
+        isFavorite: favorites.some((fav: any) => Number(fav.id) === Number(job.id)),
+      }))
+    );
+  } catch (error) {
+    console.log('Erreur chargement favoris:', error);
+  }
 };
+const toggleFavorite = async (job: any) => {
+  if (!user?.id) {
+  Alert.alert('Connexion requise', 'Connectez-vous pour enregistrer vos favoris.');
+  router.push('/(auth)/login');
+  return;
+}
+  try {
+    const stored = await AsyncStorage.getItem(FAVORITES_KEY);
+    let favorites = stored ? JSON.parse(stored) : [];
+
+    const exists = favorites.some((fav: any) => Number(fav.id) === Number(job.id));
+
+    let updatedFavorites;
+    if (exists) {
+      updatedFavorites = favorites.filter((fav: any) => Number(fav.id) !== Number(job.id));
+    } else {
+      updatedFavorites = [...favorites, { ...job, isFavorite: true }];
+    }
+
+    await AsyncStorage.setItem(FAVORITES_KEY, JSON.stringify(updatedFavorites));
+
+    setJobs((prev) =>
+      prev.map((item) =>
+        Number(item.id) === Number(job.id)
+          ? { ...item, isFavorite: !exists }
+          : item
+      )
+    );
+  } catch (error) {
+    console.log('Erreur sauvegarde favoris:', error);
+  }
+};
+  const formatDateFR = (dateString: string) => {
+    const date = new Date(dateString);
+    return date.toLocaleDateString('fr-FR', {
+      day: '2-digit',
+      month: 'long',
+      year: 'numeric',
+    });
+  };
 
   const renderJob = ({ item }: any) => {
-  const imageUrl = `https://source.unsplash.com/400x200/?office,${item.titre}`;
+    const imageUrl = `https://source.unsplash.com/600x300/?office,work,${encodeURIComponent(
+      item.titre || 'job'
+    )}`;
 
-  return (
-    <View style={styles.jobCard}>
-      {/* Cœur favoris */}
-      <TouchableOpacity style={styles.favoriteIcon} onPress={() => toggleFavorite(item.id)}>
-        <Ionicons name={item.isFavorite ? 'heart' : 'heart-outline'} size={32} color="#000" />
-      </TouchableOpacity>
+    return (
+      <View style={styles.jobCard}>
+<TouchableOpacity style={styles.favoriteIcon} onPress={() => toggleFavorite(item)}>
+            <Ionicons
+            name={item.isFavorite ? 'heart' : 'heart-outline'}
+            size={22}
+            color={item.isFavorite ? '#DC2626' : '#0F172A'}
+          />
+        </TouchableOpacity>
 
-      {/* Image de fond avec titre */}
-      <ImageBackground
-        source={{ uri: imageUrl }}
-        style={styles.jobImageBackground}
-        imageStyle={{ borderRadius: 15, opacity: 0.2 }}
-      >
-        <Text style={styles.jobTitle}>{item.titre}</Text>
-      </ImageBackground>
+        <ImageBackground
+          source={{ uri: imageUrl }}
+          style={styles.jobImageBackground}
+          imageStyle={styles.jobImage}
+        >
+          <View style={styles.imageOverlay}>
+            <View style={styles.titleBadge}>
+              <Text style={styles.jobTitle} numberOfLines={2}>
+                {item.titre}
+              </Text>
+            </View>
+          </View>
+        </ImageBackground>
 
-      {/* Entreprise */}
-      <View style={styles.jobInfoRow}>
-        <Ionicons name="business-outline" size={18} color="#000" style={styles.infoIcon} />
-        <Text style={styles.jobCompany}>{item.entreprise}</Text>
-      </View>
+        <View style={styles.companyRow}>
+          <View style={styles.companyIcon}>
+            <Ionicons name="business-outline" size={16} color="#0F172A" />
+          </View>
+          <Text style={styles.jobCompany} numberOfLines={1}>
+            {item.entreprise}
+          </Text>
+        </View>
 
-      {/* Localisation */}
-      <View style={styles.jobInfoRow}>
-        <Ionicons name="location-outline" size={18} color="#000" style={styles.infoIcon} />
-        <Text style={styles.jobLocation}>{item.lieu}</Text>
-      </View>
+        <View style={styles.metaWrap}>
+          <View style={styles.metaPill}>
+            <Ionicons name="location-outline" size={14} color="#334155" />
+            <Text style={styles.metaText}>{item.lieu || 'Non précisé'}</Text>
+          </View>
 
-      {/* Type de contrat */}
-      <View style={styles.jobInfoRow}>
-        <Ionicons name="document-text-outline" size={18} color="#000" style={styles.infoIcon} />
-        <Text style={styles.jobContract}>{item.type_contrat || 'Non précisé'}</Text>
-      </View>
+          <View style={styles.metaPill}>
+            <Ionicons name="document-text-outline" size={14} color="#334155" />
+            <Text style={styles.metaText}>{item.type_contrat || 'Non précisé'}</Text>
+          </View>
+        </View>
 
-      {/* Description */}
-      <Text numberOfLines={3} style={styles.jobDescription}>
-        {item.description}
-      </Text>
+        <Text numberOfLines={3} style={styles.jobDescription}>
+          {item.description}
+        </Text>
 
-      {/* Footer : salaire et date */}
-      <View style={styles.jobFooter}>
-        {/*<View style={styles.jobInfoRow}>
-          <Ionicons name="cash-outline" size={16} color="#000" style={styles.infoIcon} />
-          <Text style={styles.jobSalary}>{item.salaire}</Text>
-        </View>*/}
-        <View style={styles.jobInfoRowRight}>
-          <Ionicons name="calendar-outline" size={18} color="#000" style={styles.infoIcon} />
-          <Text style={styles.jobDate}>{formatDateFR(item.date_publication)}</Text>
+        <View style={styles.jobFooter}>
+          <View style={styles.dateRow}>
+            <Ionicons name="calendar-outline" size={15} color="#64748B" />
+            <Text style={styles.jobDate}>{formatDateFR(item.date_publication)}</Text>
+          </View>
+
+          <TouchableOpacity
+            style={[styles.applyButton, applyingId === item.id && styles.applyButtonDisabled]}
+            onPress={() => handleApply(item.id)}
+            disabled={applyingId === item.id}
+            activeOpacity={0.9}
+          >
+            {applyingId === item.id ? (
+              <ActivityIndicator color="#FFF" size="small" />
+            ) : (
+              <>
+                <Ionicons name="send-outline" size={16} color="#FFF" />
+                <Text style={styles.applyButtonText}>Postuler</Text>
+              </>
+            )}
+          </TouchableOpacity>
         </View>
       </View>
-
-      {/* Bouton Postuler */}
-      <TouchableOpacity
-        style={[styles.applyButton, applyingId === item.id && { opacity: 0.6 }]}
-        onPress={() => handleApply(item.id)}
-        disabled={applyingId === item.id}
-      >
-        <Text style={styles.applyButtonText}>
-          {applyingId === item.id ? 'Envoi...' : 'Postuler'}
-        </Text>
-      </TouchableOpacity>
-    </View>
-  );
-};
-
+    );
+  };
 
   return (
-    <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-      {/* HEADER */}
-      <View style={styles.header}>
-        <Image source={require('../../assets/logo.png')} style={styles.logo} resizeMode="contain" />
-        <Text style={styles.headerTitle}>Talent Mada</Text>
+    <SafeAreaView edges={['top']} style={styles.safeArea}>
+      <KeyboardAwareScrollView
+        style={styles.flex}
+        contentContainerStyle={styles.scrollContent}
+        enableOnAndroid
+        extraScrollHeight={20}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.container}>
+          <View style={styles.header}>
+            <View style={styles.brandWrap}>
+              <Image
+                source={require('../../assets/logo.png')}
+                style={styles.logo}
+                resizeMode="contain"
+              />
+              <View>
+                <Text style={styles.headerTitle}>Talent Mada</Text>
+                <Text style={styles.headerSubtitle}>Trouvez votre prochaine opportunité</Text>
+              </View>
+            </View>
 
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          {isLoggedIn && (
-            <TouchableOpacity
-              style={styles.iconButton}
-              onPress={() => {
-                switch (user?.role) {
-                  case 'admin':
-                    router.push('/admin/dashboard');
-                    break;
-                  case 'recruteur':
-                    router.push('/recruteur/dashboard');
-                    break;
-                  default:
-                    router.push('/candidat/dashboard');
-                }
-              }}
-            >
-              <Ionicons name="speedometer-outline" size={28} color="#0A2A52" />
-            </TouchableOpacity>
+            <View style={styles.headerActions}>
+              {isLoggedIn && (
+                <TouchableOpacity
+                  style={styles.headerIconButton}
+                  onPress={() => {
+                    switch (user?.role) {
+                      case 'admin':
+                        router.push('/admin/dashboard');
+                        break;
+                      case 'recruteur':
+                        router.push('/recruteur/dashboard');
+                        break;
+                      default:
+                        router.push('/candidat/dashboard');
+                    }
+                  }}
+                >
+                  <Ionicons name="grid-outline" size={22} color="#0F172A" />
+                </TouchableOpacity>
+              )}
+
+              <TouchableOpacity
+                style={styles.headerIconButton}
+                onPress={() => {
+                  if (isLoggedIn) {
+                    logout();
+                    AsyncStorage.removeItem('@user');
+                  } else {
+                    router.push('/(auth)/login');
+                  }
+                }}
+              >
+                <Ionicons
+                  name={isLoggedIn ? 'log-out-outline' : 'log-in-outline'}
+                  size={22}
+                  color="#0F172A"
+                />
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {!isLoggedIn && (
+            <View style={styles.choiceSection}>
+              <TouchableOpacity
+                style={[styles.choiceCard, styles.candidateCard]}
+                onPress={() => router.push('/(auth)/login')}
+                activeOpacity={0.9}
+              >
+                <View style={styles.choiceIconWrap}>
+                  <MaterialIcons name="person-outline" size={30} color="#FFF" />
+                </View>
+                <Text style={styles.choiceTitle}>Candidat</Text>
+                <Text style={styles.choiceText}>
+                  Accédez aux offres et postulez facilement.
+                </Text>
+                <Text style={styles.choiceButton}>Se connecter</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.choiceCard, styles.recruiterCard]}
+                onPress={() => router.push('/(auth)/register-recruteur')}
+                activeOpacity={0.9}
+              >
+                <View style={styles.choiceIconWrap}>
+                  <MaterialIcons name="apartment" size={30} color="#FFF" />
+                </View>
+                <Text style={styles.choiceTitle}>Recruteur</Text>
+                <Text style={styles.choiceText}>
+                  Publiez vos offres et recrutez vos talents.
+                </Text>
+                <Text style={styles.choiceButton}>Créer un compte</Text>
+              </TouchableOpacity>
+            </View>
           )}
 
-          <TouchableOpacity
-            style={styles.iconButton}
-            onPress={() => {
-              if (isLoggedIn) {
-                logout();
-                AsyncStorage.removeItem('@user');
-              } else {
-                router.push('/(auth)/login');
-              }
-            }}
-          >
-            <Ionicons
-              name={isLoggedIn ? 'log-out-outline' : 'log-in-outline'}
-              size={28}
-              color="#0A2A52"
-            />
-          </TouchableOpacity>
-        </View>
-      </View>
+          <View style={styles.searchCard}>
+            <Text style={styles.searchTitle}>Rechercher une offre</Text>
+            <Text style={styles.searchSubtitle}>
+              Filtrez par métier, lieu ou type de contrat.
+            </Text>
 
-      {/* CHOIX PROFIL */}
-      {!isLoggedIn && (
-        <View style={styles.choiceSection}>
-          <TouchableOpacity
-            style={[styles.choiceCard, styles.candidateCard]}
-            onPress={() => router.push('/(auth)/login')}
-          >
-            <MaterialIcons name="person-outline" size={50} color="#fff" style={styles.choiceIcon} />
-            <Text style={styles.choiceTitle}>Candidat</Text>
-            <Text style={styles.choiceText}>Accédez aux offres et postulez facilement.</Text>
-            <Text style={styles.choiceButton}>Se connecter</Text>
-          </TouchableOpacity>
+            <View style={styles.inputWrapper}>
+              <Ionicons name="search-outline" size={18} color="#64748B" style={styles.inputIcon} />
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Rechercher un emploi..."
+                placeholderTextColor="#94A3B8"
+                value={search}
+                onChangeText={setSearch}
+              />
+            </View>
 
-          <TouchableOpacity
-            style={[styles.choiceCard, styles.recruiterCard]}
-            onPress={() => router.push('/(auth)/register-recruteur')}
-          >
-            <MaterialIcons name="apartment" size={50} color="#fff" style={styles.choiceIcon} />
-            <Text style={styles.choiceTitle}>Recruteur</Text>
-            <Text style={styles.choiceText}>Publiez vos offres et recrutez vos talents.</Text>
-            <Text style={styles.choiceButton}>Créer un compte</Text>
-          </TouchableOpacity>
-        </View>
-      )}
+            <View style={styles.inputWrapper}>
+              <Ionicons name="location-outline" size={18} color="#64748B" style={styles.inputIcon} />
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Localisation (ex: Antananarivo)"
+                placeholderTextColor="#94A3B8"
+                value={location}
+                onChangeText={setLocation}
+              />
+            </View>
 
-      {/* SEARCH */}
-      <View style={styles.searchContainer}>
-        <View style={styles.inputWrapper}>
-          <TextInput
-            style={styles.searchInputWithIcon}
-            placeholder="Rechercher un emploi..."
-            value={search}
-            onChangeText={setSearch}
-          />
-          <Ionicons name="search-outline" size={20} color="#555" style={styles.iconInside} />
-        </View>
+            <View style={styles.inputWrapper}>
+              <Ionicons
+                name="document-text-outline"
+                size={18}
+                color="#64748B"
+                style={styles.inputIcon}
+              />
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Type de contrat (CDI, CDD, Alternance...)"
+                placeholderTextColor="#94A3B8"
+                value={contractType}
+                onChangeText={setContractType}
+              />
+            </View>
+          </View>
 
-        <View style={styles.inputWrapper}>
-          <TextInput
-            style={styles.searchInputWithIcon}
-            placeholder="Localisation (ex: Antananarivo)"
-            value={location}
-            onChangeText={setLocation}
-          />
-          <Ionicons name="location-outline" size={20} color="#555" style={styles.iconInside} />
-        </View>
+          {!search && (
+            <View style={styles.categoriesSection}>
+              <Text style={styles.sectionTitle}>Catégories populaires</Text>
+              <FlatList
+                data={categories}
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                keyExtractor={(item, i) => i.toString()}
+                renderItem={({ item }) => (
+                  <TouchableOpacity
+                    style={styles.categoryButton}
+                    onPress={() => setSearch(item)}
+                    activeOpacity={0.9}
+                  >
+                    <Text style={styles.categoryText}>{item}</Text>
+                  </TouchableOpacity>
+                )}
+              />
+            </View>
+          )}
 
-        <View style={styles.inputWrapper}>
-          <TextInput
-            style={styles.searchInputWithIcon}
-            placeholder="Type de contrat (CDI, CDD, Alternance...)"
-            value={contractType}
-            onChangeText={setContractType}
-          />
-          <Ionicons name="document-text-outline" size={20} color="#555" style={styles.iconInside} />
-        </View>
-      </View>
+          {loading && <ActivityIndicator size="large" color="#111827" style={styles.loader} />}
 
-      {/* CATEGORIES */}
-      {!search && (
-        <View style={styles.categoriesContainer}>
-          <Text style={styles.sectionTitle}>Catégories populaires</Text>
+          {message !== '' && (
+            <View style={styles.messageBox}>
+              <Text style={styles.message}>{message}</Text>
+            </View>
+          )}
+
+          <Text style={styles.sectionTitle}>{search ? 'Résultats' : 'Offres récentes'}</Text>
+
           <FlatList
-            data={categories}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            keyExtractor={(item, i) => i.toString()}
-            renderItem={({ item }) => (
-              <TouchableOpacity style={styles.categoryButton} onPress={() => setSearch(item)}>
-                <Text style={styles.categoryText}>{item}</Text>
-              </TouchableOpacity>
-            )}
+            data={jobs}
+            keyExtractor={(item) => item.id.toString()}
+            renderItem={renderJob}
+            ListEmptyComponent={
+              !loading ? <Text style={styles.emptyText}>Aucune offre trouvée</Text> : null
+            }
+            scrollEnabled={false}
           />
         </View>
-      )}
-
-      {loading && <ActivityIndicator size="large" color="#5A2D0C" style={{ marginVertical: 20 }} />}
-      {message !== '' && <Text style={styles.message}>{message}</Text>}
-
-      {/* JOBS */}
-      <Text style={styles.sectionTitle}>{search ? 'Résultats' : 'Jobs récents'}</Text>
-      <FlatList
-        data={jobs}
-        keyExtractor={(item) => item.id.toString()}
-        renderItem={renderJob}
-        ListEmptyComponent={!loading && <Text style={styles.emptyText}>Aucun job trouvé</Text>}
-        scrollEnabled={false}
-      />
-    </ScrollView>
+      </KeyboardAwareScrollView>
+    </SafeAreaView>
   );
 }
-;
+
 const styles = StyleSheet.create({
-  // CONTENEUR PRINCIPAL
-  container: { 
-    flex: 1, 
-    backgroundColor: '#fff', 
-    paddingHorizontal: 15, 
-    paddingTop: 20 
+  flex: {
+    flex: 1,
+  },
+  safeArea: {
+    flex: 1,
+    backgroundColor: '#F8FAFC',
+  },
+  scrollContent: {
+    paddingBottom: Platform.OS === 'ios' ? 120 : 110,
+  },
+  container: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
   },
 
-  // HEADER
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 15,
+    marginBottom: 18,
   },
-  logo: { width: 40, height: 40 },
-  headerTitle: { fontSize: 22, fontWeight: 'bold', color: '#0A2A52' },
-  iconButton: { marginLeft: 15 },
-  profileText: { color: '#0A2A52', fontWeight: '600', marginLeft: 10 },
-
-  // CHOIX PROFIL
-  choiceSection: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 20 },
-  choiceCard: {
-    flex: 1,
-    marginHorizontal: 5,
-    borderRadius: 15,
-    padding: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 3,
-  },
-  candidateCard: { backgroundColor: '#5A2D0C' },
-  recruiterCard: { backgroundColor: '#0A2A52' },
-  choiceIcon: { marginBottom: 12 },
-  choiceTitle: { fontSize: 16, fontWeight: 'bold', color: '#fff', marginBottom: 4 },
-  choiceText: { fontSize: 13, color: '#fff', textAlign: 'center', marginBottom: 10 },
-  choiceButton: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: '#fff',
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderRadius: 20,
-    overflow: 'hidden',
-  },
-
-  // SEARCH INPUTS
-  searchContainer: { marginBottom: 15, width: '100%' },
-  inputWrapper: {
-    position: 'relative',       // Pour placer l’icône à l’intérieur
-    marginBottom: 10,
-    width: '100%',
-  },
-  searchInputWithIcon: {
-    backgroundColor: '#fff',
-    borderRadius: 25,
-    paddingHorizontal: 45,       // espace pour l'icône
-    paddingVertical: 10,
-    fontSize: 15,
-    borderWidth: 1,
-    borderColor: '#ddd',
-  },
-  iconInside: {
-    position: 'absolute',
-    left: 15,
-    top: '50%',
-    transform: [{ translateY: -10 }],
-  },
-
-  // CATEGORIES
-  categoriesContainer: { marginBottom: 15 },
-  categoryButton: { backgroundColor: '#0A2A52', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, marginRight: 10 },
-  categoryText: { color: '#fff', fontWeight: '600', fontSize: 14 },
-  sectionTitle: { fontSize: 18, fontWeight: 'bold', color: '#0A2A52', marginBottom: 10 },
-
-// JOB CARD
-jobCard: {
-  backgroundColor: '#fff',
-  borderRadius: 15,             // coins arrondis sur tout le card
-  padding: 20,                  // plus confortable pour contenu
-  marginBottom: 20,
-  position: 'relative',
-  overflow: 'hidden',           // pour que l'image et shadow restent dans le card
-
-  // Shadow iOS – plus doux et diffus
-  shadowColor: '#000',
-  shadowOffset: { width: 0, height: 4 },
-  shadowOpacity: 0.15,
-  shadowRadius: 8,
-
-  // Shadow Android
-  elevation: 6,
-
-  // Optionnel : bordure très légère pour effet premium
-  borderWidth: 0.5,
-  borderColor: '#ddd',
-},
-
-jobContract: {
-  fontSize: 13,
-  color: '#000',
-  marginBottom: 5,
-},
-
-  favoriteIcon: {
-    position: 'absolute',
-    top: 15,
-    right: 15,
-    zIndex: 10,
-    padding: 6,
-  },
-  jobImageBackground: {
-    width: '100%',
-    padding: 10,
-    borderRadius: 15,
-    marginBottom: 10,
-  },
-  jobTitle: { fontSize: 16, fontWeight: 'bold', color: '#0A2A52', marginBottom: 5 },
-  jobInfoRow: {
+  brandWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 5,
+    flex: 1,
   },
-  infoIcon: {
-    marginRight: 6,
+  logo: {
+    width: 46,
+    height: 46,
+    marginRight: 12,
   },
-  jobCompany: { fontSize: 14, color: '#000', marginBottom: 3 },
-  jobLocation: { fontSize: 13, color: '#000', marginBottom: 8 },
-  jobDescription: { fontSize: 13, color: '#000', marginBottom: 5 },
-  jobSalary: { fontSize: 13, color: '#000', fontWeight: '600' },
-jobFooter: {
-  flexDirection: 'row',
-  justifyContent: 'space-between', // espace entre salaire et date
-  alignItems: 'center',
-  marginTop: 10,
-},
+  headerTitle: {
+    fontSize: 24,
+    fontWeight: '800',
+    color: '#0F172A',
+    letterSpacing: -0.4,
+  },
+  headerSubtitle: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginLeft: 12,
+  },
+  headerIconButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 10,
+  },
 
-jobInfoRowRight: {
-  flexDirection: 'row',
-  alignItems: 'center',
-},
+  choiceSection: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 18,
+  },
+  choiceCard: {
+    flex: 1,
+    borderRadius: 22,
+    padding: 16,
+    marginHorizontal: 4,
+    minHeight: 190,
+  },
+  candidateCard: {
+    backgroundColor: '#0F172A',
+  },
+  recruiterCard: {
+    backgroundColor: '#1E293B',
+  },
+  choiceIconWrap: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  choiceTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    marginBottom: 6,
+  },
+  choiceText: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: '#E2E8F0',
+    marginBottom: 16,
+  },
+  choiceButton: {
+    alignSelf: 'flex-start',
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    paddingVertical: 9,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+  },
 
-jobDate: {
-  fontSize: 14,
-  color: '#000',
-  marginLeft: 4,
-},
-// BOUTON POSTULER – style cohérent avec catégories populaires
-applyButton: {
-  backgroundColor: '#0A2A52',     // même bleu que les catégories
-  paddingVertical: 8,
-  paddingHorizontal: 16,
-  borderRadius: 20,               // coins arrondis
-  alignItems: 'center',
-  alignSelf: 'flex-start',        // ne prend pas toute la largeur
-  marginTop: 10,
-},
+  searchCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.04,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 2,
+    marginBottom: 18,
+  },
+  searchTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginBottom: 4,
+  },
+  searchSubtitle: {
+    fontSize: 13,
+    lineHeight: 20,
+    color: '#64748B',
+    marginBottom: 16,
+  },
+  inputWrapper: {
+    minHeight: 54,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    marginBottom: 12,
+  },
+  inputIcon: {
+    marginRight: 10,
+  },
+  searchInput: {
+    flex: 1,
+    color: '#0F172A',
+    fontSize: 15,
+    paddingVertical: 14,
+  },
 
-applyButtonText: {
-  color: '#fff',                  // texte blanc
-  fontWeight: '600',
-  fontSize: 14,
-},
+  categoriesSection: {
+    marginBottom: 18,
+  },
+  sectionTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginBottom: 12,
+    letterSpacing: -0.3,
+  },
+  categoryButton: {
+    backgroundColor: '#111827',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 18,
+    marginRight: 10,
+  },
+  categoryText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 13,
+  },
 
-  // MESSAGES & VIDE
-  message: { textAlign: 'center', marginVertical: 8, color: '#E53935', fontWeight: '600' },
-  emptyText: { textAlign: 'center', marginVertical: 20, color: '#777', fontSize: 14 },
+  loader: {
+    marginVertical: 20,
+  },
+  messageBox: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 16,
+    padding: 12,
+    marginBottom: 16,
+  },
+  message: {
+    textAlign: 'center',
+    color: '#0F172A',
+    fontWeight: '600',
+    fontSize: 14,
+  },
+
+  jobCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 16,
+    marginBottom: 18,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.04,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 2,
+    position: 'relative',
+  },
+  favoriteIcon: {
+    position: 'absolute',
+    top: 18,
+    right: 18,
+    zIndex: 10,
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    borderRadius: 999,
+    padding: 7,
+  },
+  jobImageBackground: {
+    height: 140,
+    marginBottom: 14,
+  },
+  jobImage: {
+    borderRadius: 18,
+    opacity: 0.32,
+  },
+  imageOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    padding: 14,
+  },
+  titleBadge: {
+    backgroundColor: 'rgba(255,255,255,0.88)',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    maxWidth: '88%',
+  },
+  jobTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0F172A',
+    lineHeight: 22,
+  },
+
+  companyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  companyIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+  },
+  jobCompany: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+
+  metaWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginBottom: 12,
+  },
+  metaPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginRight: 8,
+    marginBottom: 8,
+  },
+  metaText: {
+    fontSize: 12,
+    color: '#334155',
+    fontWeight: '600',
+    marginLeft: 6,
+  },
+
+  jobDescription: {
+    fontSize: 13,
+    lineHeight: 20,
+    color: '#475569',
+    marginBottom: 14,
+  },
+  jobFooter: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  dateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  jobDate: {
+    fontSize: 12,
+    color: '#64748B',
+    marginLeft: 6,
+    fontWeight: '500',
+  },
+
+  applyButton: {
+    minHeight: 46,
+    backgroundColor: '#111827',
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 8,
+  },
+  applyButtonDisabled: {
+    opacity: 0.7,
+  },
+  applyButtonText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 14,
+  },
+
+  emptyText: {
+    textAlign: 'center',
+    marginVertical: 24,
+    color: '#64748B',
+    fontSize: 14,
+  },
 });

@@ -82,6 +82,13 @@ export default function RecruteurTabs() {
           tabBarIcon: ({ color }) => <Ionicons name="people" size={28} color={color} />,
         }}
       />
+         <Tabs.Screen
+              name="suite-creation-compte"
+              options={{
+                title:'Compléter votre profil',
+                href: null,
+              }}
+            />
     </Tabs>
   );
 }

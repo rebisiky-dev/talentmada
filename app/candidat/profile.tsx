@@ -5,274 +5,388 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Platform,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../src/context/AuthContext';
-import { router } from 'expo-router';
+import { useRouter } from 'expo-router';
 
 export default function ProfilCandidatScreen() {
   const { user } = useAuth();
+  const router = useRouter();
 
   const nom = user?.nom ?? 'Dior Jules Tsiavinolo';
-  const ville = user?.ville ?? 'Paris (75)';
+  const email = user?.email ?? 'Aucune adresse mail';
+
   const initials = nom
     .split(' ')
-    .map(n => n[0])
-    .join('')
+    .filter(Boolean)
     .slice(0, 2)
-    .toUpperCase();
-
-  const completion = user?.completion ?? 92;
-
-  return (
-    <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-
-      {/* HEADER */}
-      <View style={styles.header}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{initials}</Text>
-        </View>
-
-        <View>
-          <Text style={styles.name}>{nom}</Text>
-          <Text style={styles.location}>{ville}</Text>
-        </View>
-      </View>
-
-      {/* INFO */}
-      <View style={styles.infoBox}>
-        <Text style={styles.infoText}>
-          Indiquez votre <Text style={{ fontWeight: '700' }}>situation</Text> actuelle pour vous démarquer auprès des recruteurs.
-        </Text>
-      </View>
-
-      {/* PROGRESSION */}
-      <View style={styles.progressRow}>
-        <Text style={styles.progressText}>{completion}%</Text>
-        <View style={styles.progressBar}>
-          <View style={[styles.progressFill, { width: `${completion}%` }]} />
-        </View>
-      </View>
-
-      {/* CARTES */}
-      <View style={styles.grid}>
-        <ProfileCard
-          icon="search-outline"
-          title="Ma recherche"
-          subtitle="Améliorer mes recommandations"
-          done
-        />
-        <ProfileCard
-          icon="location-outline"
-          title="Ma situation"
-          subtitle="Augmenter ma visibilité"
-          warning
-        />
-        <ProfileCard
-          icon="document-text-outline"
-          title="Mes dossiers"
-          subtitle="Ajouter mon CV & LM"
-          done
-         onPress={() => router.push('/candidat/dossiers')}
-
-        />
-        <ProfileCard
-          icon="person-outline"
-          title="Mes infos"
-          subtitle="Saisir mes coordonnées"
-          done
-        />
-      </View>
-
-      {/* MENU */}
-      <MenuItem icon="notifications-outline" label="Mes alertes" badge="1" />
-      <MenuItem icon="heart-outline" label="Mes favoris" />
-      <MenuItem icon="settings-outline" label="Paramètres" />
-
-    </ScrollView>
-  );
-}
-
-/* ================= COMPONENTS ================= */
-
-const ProfileCard = ({ icon, title, subtitle, done, warning }: any) => (
-  <TouchableOpacity style={styles.card}>
-    <Ionicons name={icon} size={22} color="#000" />
-    <Text style={styles.cardTitle}>{title}</Text>
-    <Text style={styles.cardSubtitle}>{subtitle}</Text>
-
-    {done && (
-      <Ionicons name="checkmark-circle" size={20} color="#2ECC71" style={styles.statusIcon} />
-    )}
-    {warning && (
-      <Ionicons name="alert-circle" size={20} color="#000" style={styles.statusIcon} />
-    )}
-  </TouchableOpacity>
-);
-
-const MenuItem = ({ icon, label, badge }: any) => (
-  <TouchableOpacity style={styles.menuItem}>
+    .map((part) => part[0]?.toUpperCase())
+    .join('');
+const MenuItem = ({
+  icon,
+  label,
+  badge,
+  onPress,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  badge?: string | number;
+  onPress?: () => void;
+}) => (
+  <TouchableOpacity style={styles.menuItem} onPress={onPress} activeOpacity={0.9}>
     <View style={styles.menuLeft}>
-      <Ionicons name={icon} size={22} color="#000" />
+      <View style={styles.menuIconWrap}>
+        <Ionicons name={icon} size={18} color="#0F172A" />
+      </View>
       <Text style={styles.menuText}>{label}</Text>
     </View>
 
     <View style={styles.menuRight}>
-      {badge && (
+      {badge ? (
         <View style={styles.badge}>
           <Text style={styles.badgeText}>{badge}</Text>
         </View>
-      )}
-      <Ionicons name="chevron-forward" size={18} color="#999" />
+      ) : null}
+      <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
     </View>
   </TouchableOpacity>
 );
 
-/* ================= STYLES ================= */
+  return (
+    <SafeAreaView edges={['top']} style={styles.safeArea}>
+      <ScrollView
+        style={styles.flex}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.container}>
+          <View style={styles.hero}>
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>{initials || 'C'}</Text>
+            </View>
+
+            <View style={styles.heroText}>
+              <Text style={styles.name}>{nom}</Text>
+              <Text style={styles.email}>{email}</Text>
+
+              <View style={styles.profileBadge}>
+                <Ionicons name="person-outline" size={14} color="#334155" />
+                <Text style={styles.profileBadgeText}>Profil candidat</Text>
+              </View>
+            </View>
+          </View>
+
+          <View style={styles.infoCard}>
+            <Text style={styles.infoTitle}>Mon espace</Text>
+            <Text style={styles.infoSubtitle}>
+              Gérez vos documents, vos informations personnelles et vos préférences.
+            </Text>
+          </View>
+
+          <View style={styles.grid}>
+            <ProfileCard
+              icon="document-text-outline"
+              title="Mes dossiers"
+              subtitle="Ajouter et gérer mon CV"
+              onPress={() => router.replace('/candidat/mes-cv')}
+            />
+
+            <ProfileCard
+              icon="person-outline"
+              title="Mes infos"
+              subtitle="Modifier mes coordonnées"
+              done
+              onPress={() => router.replace('/candidat/mes-infos')}
+            />
+
+            <ProfileCard
+              icon="briefcase-outline"
+              title="Candidatures"
+              subtitle="Suivre mes postulations"
+              onPress={() => router.replace('/candidat/candidatures')}
+            />
+
+            <ProfileCard
+              icon="mail-outline"
+              title="Messages"
+              subtitle="Consulter mes échanges"
+              onPress={() => router.replace('/candidat/messages')}
+            />
+          </View>
+
+          <View style={styles.menuCard}>
+            <Text style={styles.sectionTitle}>Préférences</Text>
+          <MenuItem
+  icon="heart-outline"
+  label="Mes favoris"
+  onPress={() => router.push('/candidat/favoris')}
+/>
+
+<MenuItem
+  icon="settings-outline"
+  label="Paramètres"
+  onPress={() => router.push('/candidat/modifier-mot-de-passe')}
+/>
+
+          </View>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const ProfileCard = ({
+  icon,
+  title,
+  subtitle,
+  done,
+  warning,
+  onPress,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  title: string;
+  subtitle: string;
+  done?: boolean;
+  warning?: boolean;
+  onPress?: () => void;
+}) => (
+  <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.92}>
+    <View style={styles.cardIconWrap}>
+      <Ionicons name={icon} size={20} color="#0F172A" />
+    </View>
+
+    <Text style={styles.cardTitle}>{title}</Text>
+    <Text style={styles.cardSubtitle}>{subtitle}</Text>
+
+    {done && (
+      <Ionicons
+        name="checkmark-circle"
+        size={20}
+        color="#22C55E"
+        style={styles.statusIcon}
+      />
+    )}
+
+    {warning && (
+      <Ionicons
+        name="alert-circle"
+        size={20}
+        color="#F59E0B"
+        style={styles.statusIcon}
+      />
+    )}
+  </TouchableOpacity>
+);
 
 const styles = StyleSheet.create({
-  container: {
+  flex: {
     flex: 1,
-    backgroundColor: '#FFF',
-    padding: 20,
+  },
+  safeArea: {
+    flex: 1,
+    backgroundColor: '#F8FAFC',
+  },
+  scrollContent: {
+    paddingBottom: Platform.OS === 'ios' ? 120 : 110,
+  },
+  container: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+      paddingBottom: Platform.OS === 'ios' ? 120 : 110,
+
   },
 
-  header: {
+  hero: {
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 18,
   },
-
   avatar: {
-    width: 48,
-    height: 48,
+    width: 72,
+    height: 72,
     borderRadius: 24,
-    backgroundColor: '#F3E2D4',
+    backgroundColor: '#0F172A',
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
+    marginRight: 14,
   },
-
   avatarText: {
-    fontWeight: '700',
-    color: '#A96B2A',
+    fontWeight: '800',
+    fontSize: 22,
+    color: '#FFFFFF',
+    letterSpacing: 0.5,
   },
-
+  heroText: {
+    flex: 1,
+  },
   name: {
-    fontSize: 16,
-    fontWeight: '700',
+    fontSize: 24,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginBottom: 4,
+    letterSpacing: -0.3,
   },
-
-  location: {
-    fontSize: 13,
-    color: '#666',
+  email: {
+    fontSize: 14,
+    color: '#64748B',
+    marginBottom: 10,
   },
-
-  infoBox: {
-    backgroundColor: '#F4F4F4',
-    padding: 12,
-    borderRadius: 10,
-    marginBottom: 16,
-  },
-
-  infoText: {
-    fontSize: 13,
-    color: '#333',
-  },
-
-  progressRow: {
+  profileBadge: {
+    alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 20,
+    backgroundColor: '#E2E8F0',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
   },
-
-  progressText: {
+  profileBadgeText: {
+    marginLeft: 6,
+    fontSize: 12,
     fontWeight: '700',
-    marginRight: 10,
+    color: '#334155',
   },
 
-  progressBar: {
-    flex: 1,
-    height: 6,
-    backgroundColor: '#E0E0E0',
-    borderRadius: 3,
+  infoCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.04,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 2,
+    marginBottom: 18,
   },
-
-  progressFill: {
-    height: '100%',
-    backgroundColor: '#2ECC71',
-    borderRadius: 3,
+  infoTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginBottom: 4,
+  },
+  infoSubtitle: {
+    fontSize: 13,
+    lineHeight: 20,
+    color: '#64748B',
   },
 
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
-    marginBottom: 20,
+    marginBottom: 18,
   },
-
   card: {
     width: '48%',
-    backgroundColor: '#FFF',
-    borderRadius: 14,
-    padding: 14,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    padding: 16,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: '#EEE',
+    borderColor: '#E2E8F0',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.04,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 2,
     position: 'relative',
+    minHeight: 148,
   },
-
+  cardIconWrap: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
   cardTitle: {
-    fontWeight: '700',
-    marginTop: 10,
+    fontWeight: '800',
+    fontSize: 15,
+    color: '#0F172A',
+    marginBottom: 6,
   },
-
   cardSubtitle: {
-    fontSize: 12,
-    color: '#666',
-    marginTop: 4,
+    fontSize: 13,
+    lineHeight: 19,
+    color: '#64748B',
   },
-
   statusIcon: {
     position: 'absolute',
-    top: 10,
-    right: 10,
+    top: 14,
+    right: 14,
   },
 
+  menuCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.04,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 2,
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginBottom: 4,
+    paddingTop: 6,
+    paddingHorizontal: 2,
+  },
   menuItem: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 16,
+    minHeight: 62,
     borderBottomWidth: 1,
-    borderBottomColor: '#EEE',
+    borderBottomColor: '#F1F5F9',
   },
-
   menuLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
   },
-
+  menuIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: '#F8FAFC',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   menuText: {
     fontSize: 15,
+    fontWeight: '600',
+    color: '#0F172A',
   },
-
   menuRight: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-
   badge: {
-    backgroundColor: '#000',
-    borderRadius: 10,
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#111827',
+    alignItems: 'center',
+    justifyContent: 'center',
     paddingHorizontal: 6,
-    paddingVertical: 2,
   },
-
   badgeText: {
     color: '#FFF',
-    fontSize: 12,
+    fontSize: 11,
+    fontWeight: '800',
   },
 });

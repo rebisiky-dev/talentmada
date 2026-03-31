@@ -55,19 +55,6 @@ export default function TabLayout() {
           tabBarIcon: ({ color }) => <Ionicons size={28} name="book" color={color} />,
         }}
       />
-<Tabs.Screen
-  name="dashboard"
-  options={{
-    href: null,        // 👈 MASQUÉ du menu
-  }}
-/>
-
-<Tabs.Screen
-  name="dossiers"
-  options={{
-    href: null,        // 👈 MASQUÉ du menu
-  }}
-/>
 
       {/* Recruteur */}
       {/*
