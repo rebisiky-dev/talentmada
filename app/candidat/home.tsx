@@ -20,7 +20,6 @@ import axios from 'axios';
 import { MaterialIcons, Ionicons } from '@expo/vector-icons';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 const API_URL = 'https://talentmada.com/api/jobs/search.php';
-const APPLY_API = 'https://talentmada.com/api/candidatures/postuler.php';
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -83,40 +82,23 @@ const fetchJobs = async (query: string, loc: string, contrat: string = '') => {
     setLoading(false);
   }
 };
-  const handleApply = async (jobId: number) => {
-    if (!isLoggedIn) {
-      Alert.alert('Connexion requise', 'Vous devez être connecté pour postuler');
-      router.push('/(auth)/login');
-      return;
-    }
+ const handleApply = async (jobId: number) => {
+  if (!isLoggedIn) {
+    Alert.alert('Connexion requise', 'Vous devez être connecté pour postuler');
+    router.push('/(auth)/login');
+    return;
+  }
 
-    if (user?.role !== 'candidat') {
-      Alert.alert('Erreur', 'Seuls les candidats peuvent postuler');
-      return;
-    }
+  if (user?.role !== 'candidat') {
+    Alert.alert('Erreur', 'Seuls les candidats peuvent postuler');
+    return;
+  }
 
-    try {
-      setApplyingId(jobId);
-      setMessage('');
-
-      const res = await axios.post(APPLY_API, {
-        id_candidat: user.id,
-        id_offre: jobId,
-      });
-
-      setMessage(
-        res.data.success
-          ? '✅ Candidature envoyée avec succès'
-          : res.data.message || '❌ Vous avez déjà postulé'
-      );
-    } catch (err) {
-      console.log('Erreur candidature:', err);
-      setMessage('❌ Erreur réseau');
-    } finally {
-      setApplyingId(null);
-    }
-  };
-
+  router.push({
+    pathname: '/candidat/postuler',
+    params: { jobId: String(jobId) },
+  });
+};
   // Traitement de favorie
 const FAVORITES_KEY = user?.id ? `@favorites_${user.id}` : '@favorites_guest';
 const loadFavorites = async () => {

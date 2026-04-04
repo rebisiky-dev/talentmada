@@ -7,10 +7,13 @@ import {
   ActivityIndicator,
   TouchableOpacity,
   Platform,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../src/context/AuthContext';
+
+const API_MESSAGES = 'https://talentmada.com/api/get_messages_candidat.php';
 
 type Message = {
   id: string;
@@ -18,6 +21,8 @@ type Message = {
   subject: string;
   body: string;
   date: string;
+  statut: 'en_attente' | 'acceptee' | 'refusee';
+  isCustomReply?: boolean;
 };
 
 export default function Messages() {
@@ -27,27 +32,86 @@ export default function Messages() {
 
   useEffect(() => {
     const fetchMessages = async () => {
-      setLoading(true);
+      try {
+        if (!user?.id) {
+          setMessages([]);
+          setLoading(false);
+          return;
+        }
 
-      const simulatedMessages: Message[] = [
-        {
-          id: '1',
-          from: 'Recruteur ABC',
-          subject: 'Votre candidature pour Développeur',
-          body: 'Bonjour, nous avons examiné votre profil et souhaitons organiser un entretien.',
-          date: '2026-02-09 10:30',
-        },
-        {
-          id: '2',
-          from: 'Recruteur XYZ',
-          subject: 'Offre Marketing',
-          body: 'Votre candidature a été retenue pour l’étape suivante.',
-          date: '2026-02-08 15:20',
-        },
-      ];
+        setLoading(true);
 
-      setMessages(simulatedMessages);
-      setLoading(false);
+        const response = await fetch(`${API_MESSAGES}?user_id=${user.id}`);
+        const text = await response.text();
+
+        let data: any = null;
+        try {
+          data = JSON.parse(text);
+        } catch {
+          console.log('Réponse brute messages:', text);
+          throw new Error('Réponse serveur invalide.');
+        }
+
+        if (!response.ok || data?.success === false) {
+          throw new Error(data?.message || 'Impossible de charger les messages.');
+        }
+
+        const list = Array.isArray(data?.messages) ? data.messages : [];
+
+        const formattedMessages: Message[] = list.map((item: any) => {
+          const statut = item.statut as 'en_attente' | 'acceptee' | 'refusee';
+          const titreOffre = item.titre || item.offre || 'Offre';
+          const recruteur = item.recruteur || 'Talentmada';
+          const recruiterReply = (item.message_recruteur || '').trim();
+
+          let subject = '';
+          let body = '';
+          let isCustomReply = false;
+
+          if (recruiterReply) {
+            isCustomReply = true;
+
+            if (statut === 'en_attente') {
+              subject = `Suite à votre candidature - ${titreOffre}`;
+            } else if (statut === 'acceptee') {
+              subject = `Bonne nouvelle pour votre candidature - ${titreOffre}`;
+            } else {
+              subject = `Retour sur votre candidature - ${titreOffre}`;
+            }
+
+            body = recruiterReply;
+          } else {
+            if (statut === 'en_attente') {
+              subject = `Candidature envoyée - ${titreOffre}`;
+              body = `Votre candidature pour "${titreOffre}" a bien été envoyée au recruteur ${recruteur}. Elle est actuellement en attente de traitement.`;
+            } else if (statut === 'acceptee') {
+              subject = `Candidature retenue - ${titreOffre}`;
+              body = `Bonne nouvelle ! Votre candidature pour "${titreOffre}" a été retenue par ${recruteur}. Consultez votre espace candidat pour la suite du processus.`;
+            } else {
+              subject = `Candidature non retenue - ${titreOffre}`;
+              body = `Votre candidature pour "${titreOffre}" n’a pas été retenue par ${recruteur}. Continuez à postuler à d’autres offres correspondant à votre profil.`;
+            }
+          }
+
+          return {
+            id: String(item.id),
+            from: recruteur,
+            subject,
+            body,
+            date: item.date_candidature,
+            statut,
+            isCustomReply,
+          };
+        });
+
+        setMessages(formattedMessages);
+      } catch (error: any) {
+        console.error('Erreur chargement messages:', error);
+        Alert.alert('Erreur', error?.message || 'Impossible de charger les messages.');
+        setMessages([]);
+      } finally {
+        setLoading(false);
+      }
     };
 
     fetchMessages();
@@ -55,15 +119,18 @@ export default function Messages() {
 
   const formatDateFR = (dateString: string) => {
     const date = new Date(dateString.replace(' ', 'T'));
-    return date.toLocaleDateString('fr-FR', {
-      day: '2-digit',
-      month: 'long',
-      year: 'numeric',
-    }) + ' à ' +
-    date.toLocaleTimeString('fr-FR', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    return (
+      date.toLocaleDateString('fr-FR', {
+        day: '2-digit',
+        month: 'long',
+        year: 'numeric',
+      }) +
+      ' à ' +
+      date.toLocaleTimeString('fr-FR', {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    );
   };
 
   const getInitials = (name: string) => {
@@ -73,6 +140,18 @@ export default function Messages() {
       .join('')
       .slice(0, 2)
       .toUpperCase();
+  };
+
+  const getStatusColor = (statut: Message['statut']) => {
+    if (statut === 'acceptee') return '#16A34A';
+    if (statut === 'refusee') return '#DC2626';
+    return '#D97706';
+  };
+
+  const getStatusLabel = (statut: Message['statut']) => {
+    if (statut === 'acceptee') return 'Acceptée';
+    if (statut === 'refusee') return 'Refusée';
+    return 'En attente';
   };
 
   const renderMessage = ({ item }: { item: Message }) => (
@@ -94,11 +173,30 @@ export default function Messages() {
         </View>
       </View>
 
+      <View style={styles.topBadges}>
+        <View
+          style={[
+            styles.statusBadge,
+            { backgroundColor: getStatusColor(item.statut) + '20' },
+          ]}
+        >
+          <Text style={[styles.statusText, { color: getStatusColor(item.statut) }]}>
+            {getStatusLabel(item.statut)}
+          </Text>
+        </View>
+
+        {item.isCustomReply && (
+          <View style={styles.replyBadge}>
+            <Text style={styles.replyBadgeText}>Réponse du recruteur</Text>
+          </View>
+        )}
+      </View>
+
       <Text style={styles.subject} numberOfLines={2}>
         {item.subject}
       </Text>
 
-      <Text style={styles.body} numberOfLines={3}>
+      <Text style={styles.body}>
         {item.body}
       </Text>
     </TouchableOpacity>
@@ -140,7 +238,7 @@ export default function Messages() {
           </View>
           <Text style={styles.title}>Messages</Text>
           <Text style={styles.subtitle}>
-            Consultez les échanges envoyés par les recruteurs.
+            Consultez les messages liés à vos candidatures.
           </Text>
         </View>
 
@@ -167,7 +265,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 12,
     paddingBottom: Platform.OS === 'ios' ? 120 : 110,
-
   },
   hero: {
     marginBottom: 18,
@@ -249,6 +346,34 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginLeft: 10,
+  },
+  topBadges: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexWrap: 'wrap',
+    marginBottom: 10,
+  },
+  statusBadge: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  statusText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  replyBadge: {
+    backgroundColor: '#DBEAFE',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  replyBadgeText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#1D4ED8',
   },
   subject: {
     fontSize: 15,

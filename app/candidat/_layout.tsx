@@ -116,6 +116,12 @@ export default function CandidatTabs() {
           href: null,
         }}
       />
+        <Tabs.Screen
+        name="postuler"
+        options={{
+          href: null,
+        }}
+      />
     </Tabs>
   );
 }
