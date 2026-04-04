@@ -19,6 +19,7 @@ import { useAuth } from '../../src/context/AuthContext';
 import axios from 'axios';
 import { MaterialIcons, Ionicons } from '@expo/vector-icons';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
+
 const API_URL = 'https://talentmada.com/api/jobs/search.php';
 
 export default function HomeScreen() {
@@ -28,6 +29,7 @@ export default function HomeScreen() {
   const [contractType, setContractType] = useState('');
   const [search, setSearch] = useState('');
   const [location, setLocation] = useState('');
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [jobs, setJobs] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
@@ -47,107 +49,120 @@ export default function HomeScreen() {
     loadUser();
   }, []);
 
- useEffect(() => {
-  const delay = setTimeout(() => {
-    fetchJobs(search, location, contractType);
-  }, 300);
+  useEffect(() => {
+    if (!search.trim()) {
+      setShowAdvancedFilters(false);
+      setLocation('');
+      setContractType('');
+    }
+  }, [search]);
 
-  return () => clearTimeout(delay);
-}, [search, location, contractType, user?.id]);
+  useEffect(() => {
+    const delay = setTimeout(() => {
+      fetchJobs(search, location, contractType);
+    }, 300);
 
-const fetchJobs = async (query: string, loc: string, contrat: string = '') => {
-  setLoading(true);
-  try {
-    const params = new URLSearchParams();
-    if (query) params.append('q', query);
-    if (loc) params.append('lieu', loc);
-    if (contrat) params.append('type_contrat', contrat);
+    return () => clearTimeout(delay);
+  }, [search, location, contractType, user?.id]);
 
-    const res = await axios.get(`${API_URL}?${params.toString()}`);
-    const fetchedJobs = Array.isArray(res.data.data) ? res.data.data : [];
+  const fetchJobs = async (query: string, loc: string, contrat: string = '') => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (query) params.append('q', query);
+      if (loc) params.append('lieu', loc);
+      if (contrat) params.append('type_contrat', contrat);
 
-    const stored = await AsyncStorage.getItem(FAVORITES_KEY);
-    const favorites = stored ? JSON.parse(stored) : [];
+      const res = await axios.get(`${API_URL}?${params.toString()}`);
+      const fetchedJobs = Array.isArray(res.data.data) ? res.data.data : [];
 
-    const jobsWithFavorites = fetchedJobs.map((job: any) => ({
-      ...job,
-      isFavorite: favorites.some((fav: any) => Number(fav.id) === Number(job.id)),
-    }));
+      const stored = await AsyncStorage.getItem(FAVORITES_KEY);
+      const favorites = stored ? JSON.parse(stored) : [];
 
-    setJobs(jobsWithFavorites);
-  } catch (err) {
-    console.log('Erreur API:', err);
-    setJobs([]);
-  } finally {
-    setLoading(false);
-  }
-};
- const handleApply = async (jobId: number) => {
-  if (!isLoggedIn) {
-    Alert.alert('Connexion requise', 'Vous devez être connecté pour postuler');
-    router.push('/(auth)/login');
-    return;
-  }
-
-  if (user?.role !== 'candidat') {
-    Alert.alert('Erreur', 'Seuls les candidats peuvent postuler');
-    return;
-  }
-
-  router.push({
-    pathname: '/candidat/postuler',
-    params: { jobId: String(jobId) },
-  });
-};
-  // Traitement de favorie
-const FAVORITES_KEY = user?.id ? `@favorites_${user.id}` : '@favorites_guest';
-const loadFavorites = async () => {
-  try {
-    const stored = await AsyncStorage.getItem(FAVORITES_KEY);
-    const favorites = stored ? JSON.parse(stored) : [];
-
-    setJobs((prev) =>
-      prev.map((job) => ({
+      const jobsWithFavorites = fetchedJobs.map((job: any) => ({
         ...job,
         isFavorite: favorites.some((fav: any) => Number(fav.id) === Number(job.id)),
-      }))
-    );
-  } catch (error) {
-    console.log('Erreur chargement favoris:', error);
-  }
-};
-const toggleFavorite = async (job: any) => {
-  if (!user?.id) {
-  Alert.alert('Connexion requise', 'Connectez-vous pour enregistrer vos favoris.');
-  router.push('/(auth)/login');
-  return;
-}
-  try {
-    const stored = await AsyncStorage.getItem(FAVORITES_KEY);
-    let favorites = stored ? JSON.parse(stored) : [];
+      }));
 
-    const exists = favorites.some((fav: any) => Number(fav.id) === Number(job.id));
+      setJobs(jobsWithFavorites);
+    } catch (err) {
+      console.log('Erreur API:', err);
+      setJobs([]);
+    } finally {
+      setLoading(false);
+    }
+  };
 
-    let updatedFavorites;
-    if (exists) {
-      updatedFavorites = favorites.filter((fav: any) => Number(fav.id) !== Number(job.id));
-    } else {
-      updatedFavorites = [...favorites, { ...job, isFavorite: true }];
+  const handleApply = async (jobId: number) => {
+    if (!isLoggedIn) {
+      Alert.alert('Connexion requise', 'Vous devez être connecté pour postuler');
+      router.push('/(auth)/login');
+      return;
     }
 
-    await AsyncStorage.setItem(FAVORITES_KEY, JSON.stringify(updatedFavorites));
+    if (user?.role !== 'candidat') {
+      Alert.alert('Erreur', 'Seuls les candidats peuvent postuler');
+      return;
+    }
 
-    setJobs((prev) =>
-      prev.map((item) =>
-        Number(item.id) === Number(job.id)
-          ? { ...item, isFavorite: !exists }
-          : item
-      )
-    );
-  } catch (error) {
-    console.log('Erreur sauvegarde favoris:', error);
-  }
-};
+    router.push({
+      pathname: '/candidat/postuler',
+      params: { jobId: String(jobId) },
+    });
+  };
+
+  const FAVORITES_KEY = user?.id ? `@favorites_${user.id}` : '@favorites_guest';
+
+  const loadFavorites = async () => {
+    try {
+      const stored = await AsyncStorage.getItem(FAVORITES_KEY);
+      const favorites = stored ? JSON.parse(stored) : [];
+
+      setJobs((prev) =>
+        prev.map((job) => ({
+          ...job,
+          isFavorite: favorites.some((fav: any) => Number(fav.id) === Number(job.id)),
+        }))
+      );
+    } catch (error) {
+      console.log('Erreur chargement favoris:', error);
+    }
+  };
+
+  const toggleFavorite = async (job: any) => {
+    if (!user?.id) {
+      Alert.alert('Connexion requise', 'Connectez-vous pour enregistrer vos favoris.');
+      router.push('/(auth)/login');
+      return;
+    }
+
+    try {
+      const stored = await AsyncStorage.getItem(FAVORITES_KEY);
+      let favorites = stored ? JSON.parse(stored) : [];
+
+      const exists = favorites.some((fav: any) => Number(fav.id) === Number(job.id));
+
+      let updatedFavorites;
+      if (exists) {
+        updatedFavorites = favorites.filter((fav: any) => Number(fav.id) !== Number(job.id));
+      } else {
+        updatedFavorites = [...favorites, { ...job, isFavorite: true }];
+      }
+
+      await AsyncStorage.setItem(FAVORITES_KEY, JSON.stringify(updatedFavorites));
+
+      setJobs((prev) =>
+        prev.map((item) =>
+          Number(item.id) === Number(job.id)
+            ? { ...item, isFavorite: !exists }
+            : item
+        )
+      );
+    } catch (error) {
+      console.log('Erreur sauvegarde favoris:', error);
+    }
+  };
+
   const formatDateFR = (dateString: string) => {
     const date = new Date(dateString);
     return date.toLocaleDateString('fr-FR', {
@@ -164,8 +179,8 @@ const toggleFavorite = async (job: any) => {
 
     return (
       <View style={styles.jobCard}>
-<TouchableOpacity style={styles.favoriteIcon} onPress={() => toggleFavorite(item)}>
-            <Ionicons
+        <TouchableOpacity style={styles.favoriteIcon} onPress={() => toggleFavorite(item)}>
+          <Ionicons
             name={item.isFavorite ? 'heart' : 'heart-outline'}
             size={22}
             color={item.isFavorite ? '#DC2626' : '#0F172A'}
@@ -339,46 +354,75 @@ const toggleFavorite = async (job: any) => {
           <View style={styles.searchCard}>
             <Text style={styles.searchTitle}>Rechercher une offre</Text>
             <Text style={styles.searchSubtitle}>
-              Filtrez par métier, lieu ou type de contrat.
+              Commencez par saisir un métier, puis affinez votre recherche.
             </Text>
 
             <View style={styles.inputWrapper}>
               <Ionicons name="search-outline" size={18} color="#64748B" style={styles.inputIcon} />
               <TextInput
                 style={styles.searchInput}
-                placeholder="Rechercher un emploi..."
+                placeholder="Métier recherché..."
                 placeholderTextColor="#94A3B8"
                 value={search}
                 onChangeText={setSearch}
               />
             </View>
 
-            <View style={styles.inputWrapper}>
-              <Ionicons name="location-outline" size={18} color="#64748B" style={styles.inputIcon} />
-              <TextInput
-                style={styles.searchInput}
-                placeholder="Localisation (ex: Antananarivo)"
-                placeholderTextColor="#94A3B8"
-                value={location}
-                onChangeText={setLocation}
-              />
-            </View>
+            {!showAdvancedFilters && (
+              <TouchableOpacity
+                style={styles.continueButton}
+                onPress={() => {
+                  if (!search.trim()) {
+                    Alert.alert('Champ requis', 'Veuillez saisir un métier.');
+                    return;
+                  }
+                  setShowAdvancedFilters(true);
+                }}
+                activeOpacity={0.9}
+              >
+                <Text style={styles.continueButtonText}>Continuer</Text>
+              </TouchableOpacity>
+            )}
 
-            <View style={styles.inputWrapper}>
-              <Ionicons
-                name="document-text-outline"
-                size={18}
-                color="#64748B"
-                style={styles.inputIcon}
-              />
-              <TextInput
-                style={styles.searchInput}
-                placeholder="Type de contrat (CDI, CDD, Alternance...)"
-                placeholderTextColor="#94A3B8"
-                value={contractType}
-                onChangeText={setContractType}
-              />
-            </View>
+            {showAdvancedFilters && (
+              <>
+                <View style={styles.inputWrapper}>
+                  <Ionicons name="location-outline" size={18} color="#64748B" style={styles.inputIcon} />
+                  <TextInput
+                    style={styles.searchInput}
+                    placeholder="Localisation (ex: Antananarivo)"
+                    placeholderTextColor="#94A3B8"
+                    value={location}
+                    onChangeText={setLocation}
+                  />
+                </View>
+
+                <View style={styles.inputWrapper}>
+                  <Ionicons
+                    name="document-text-outline"
+                    size={18}
+                    color="#64748B"
+                    style={styles.inputIcon}
+                  />
+                  <TextInput
+                    style={styles.searchInput}
+                    placeholder="Type de contrat (CDI, CDD...)"
+                    placeholderTextColor="#94A3B8"
+                    value={contractType}
+                    onChangeText={setContractType}
+                  />
+                </View>
+
+                <TouchableOpacity
+                  style={styles.searchButton}
+                  onPress={() => fetchJobs(search, location, contractType)}
+                  activeOpacity={0.9}
+                >
+                  <Ionicons name="search" size={18} color="#FFF" />
+                  <Text style={styles.searchButtonText}>Rechercher</Text>
+                </TouchableOpacity>
+              </>
+            )}
           </View>
 
           {!search && (
@@ -392,7 +436,10 @@ const toggleFavorite = async (job: any) => {
                 renderItem={({ item }) => (
                   <TouchableOpacity
                     style={styles.categoryButton}
-                    onPress={() => setSearch(item)}
+                    onPress={() => {
+                      setSearch(item);
+                      setShowAdvancedFilters(true);
+                    }}
                     activeOpacity={0.9}
                   >
                     <Text style={styles.categoryText}>{item}</Text>
@@ -581,6 +628,34 @@ const styles = StyleSheet.create({
     color: '#0F172A',
     fontSize: 15,
     paddingVertical: 14,
+  },
+  continueButton: {
+    height: 50,
+    borderRadius: 14,
+    backgroundColor: '#111827',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  continueButtonText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  searchButton: {
+    height: 52,
+    borderRadius: 16,
+    backgroundColor: '#16A34A',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 8,
+  },
+  searchButtonText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
   },
 
   categoriesSection: {
